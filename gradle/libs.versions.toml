@@ -18,7 +18,7 @@ test-runner = "1.7.0"
 test-ext = "1.3.0"
 
 [libraries]
-engine = { module = "moneytrack:engine" }
+engine = { module = "spendwise:engine" }
 androidx-core = { module = "androidx.core:core-ktx", version.ref = "core" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }

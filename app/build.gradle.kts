@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "moneytrack.app"
+    namespace = "spendwise.app"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "moneytrack.app"
+        applicationId = "spendwise.app"
         // PDF text reading for Google Pay statements needs Android 11.
         minSdk = 30
         targetSdk = 36
