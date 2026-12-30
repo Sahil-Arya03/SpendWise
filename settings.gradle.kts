@@ -14,10 +14,10 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "moneytrack"
+rootProject.name = "SpendWise"
 
 // The engine stays a standalone build with its own tests; the app uses it as a library.
-includeBuild("moneytrack-engine") {
-    dependencySubstitution { substitute(module("moneytrack:engine")).using(project(":")) }
+includeBuild("spendwise-engine") {
+    dependencySubstitution { substitute(module("spendwise:engine")).using(project(":")) }
 }
 include(":app")
