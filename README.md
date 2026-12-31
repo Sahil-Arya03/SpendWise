@@ -4,7 +4,7 @@ An Android app that builds your expense list from the payment alerts your phone 
 
 Everything is stored on the phone in an encrypted database. The app has no internet permission.
 
-> **Status: early development (version 0.1).** The capture, matching, storage, import and backup code is in place. The screens are functional but have had no visual design yet.
+> **Status: early development (version 0.1).** The capture, matching, storage, import and backup code is in place. The screens follow one visual design, built from the theme and components in `ui/theme` and `ui/components`.
 
 ## Contents
 

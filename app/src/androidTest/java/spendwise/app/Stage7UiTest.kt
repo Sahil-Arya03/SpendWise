@@ -105,7 +105,8 @@ class Stage7UiTest {
         // Step 5: saved, shown with no place yet, total updated.
         compose.waitUntilAtLeastOneExists(hasText("Fresh Mart"), 5_000)
         compose.onNodeWithText("No place", substring = true).assertIsDisplayed()
-        compose.onNodeWithTag("month-total").assert(hasText("₹450.00"))
+        // The list and the total are separate queries, so the total can land a moment after the row.
+        compose.waitUntilAtLeastOneExists(hasTestTag("month-total") and hasText("₹450.00"), 2_000)
 
         // Step 8: the place fills in without any refresh.
         compose.waitUntilAtLeastOneExists(hasText("Market", substring = true), 10_000)

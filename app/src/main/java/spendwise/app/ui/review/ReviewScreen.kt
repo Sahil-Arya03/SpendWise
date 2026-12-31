@@ -1,18 +1,23 @@
 package spendwise.app.ui.review
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -21,8 +26,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -43,15 +51,32 @@ import spendwise.app.data.ExpenseEntity
 import spendwise.app.data.fraudReasons
 import spendwise.app.data.splitSet
 import spendwise.app.ui.FormDialog
+import spendwise.app.ui.components.BodyText
+import spendwise.app.ui.components.ChipItem
+import spendwise.app.ui.components.ChipStrip
+import spendwise.app.ui.components.ChipStyle
+import spendwise.app.ui.components.EmptyState
+import spendwise.app.ui.components.Headline
+import spendwise.app.ui.components.LoadingCards
+import spendwise.app.ui.components.PrimaryPill
+import spendwise.app.ui.components.SecondaryPill
+import spendwise.app.ui.components.SectionCard
+import spendwise.app.ui.components.WarningLine
 import spendwise.app.ui.dateTime
 import spendwise.app.ui.parsePaise
-import spendwise.app.ui.rupees
+import spendwise.app.ui.signedRupees
+import spendwise.app.ui.theme.SwColors
+import spendwise.app.ui.theme.SwIcons
+import spendwise.app.ui.theme.SwShapes
+import spendwise.app.ui.theme.SwSpace
+import spendwise.app.ui.theme.bottomSpace
 import spendwise.engine.ReviewReason
 
+/** The lists are null until their first read. */
 class ReviewViewModel(app: SpendWiseApp) : ViewModel() {
     private val repo = app.repository
-    private fun list(d: String) = repo.observeAlerts(d).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    val toCheck = repo.observeNeedsReview().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private fun list(d: String) = repo.observeAlerts(d).stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val toCheck = repo.observeNeedsReview().stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val suspicious = list(AlertDisposition.SUSPICIOUS)
     val ignored = list(AlertDisposition.IGNORED)
     val unreadable = list(AlertDisposition.UNREADABLE)
@@ -85,71 +110,112 @@ fun ReviewScreen(app: SpendWiseApp, open: (Long) -> Unit) {
     val ignored by vm.ignored.collectAsStateWithLifecycle()
     val unreadable by vm.unreadable.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    val tabs = listOf("To check (${toCheck.size})", "Suspicious (${suspicious.size})", "Ignored (${ignored.size})", "Unreadable (${unreadable.size})")
+    val tabs = listOf("To check" to toCheck, "Suspicious" to suspicious, "Ignored" to ignored, "Unreadable" to unreadable)
+        .mapIndexed { i, (name, list) -> ChipItem(i, name, list?.size ?: 0) }
+    val current: List<Any>? = when (tab) { 0 -> toCheck; 1 -> suspicious; 2 -> ignored; else -> unreadable }
+    val edge = Modifier.padding(horizontal = SwSpace.Edge)
 
-    Column(Modifier.fillMaxSize()) {
-        PrimaryScrollableTabRow(selectedTabIndex = tab) { tabs.forEachIndexed { i, t -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(t) }) } }
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            when (tab) {
-                0 -> items(toCheck, key = { it.id }) { ToCheckRow(it, vm, open) }
-                1 -> items(suspicious, key = { it.id }) { a ->
-                    AlertRow(a, extra = "Fraud score ${a.fraudScore}", reasons = a.fraudReasons) {
-                        OutlinedButton(onClick = { vm.genuine(a.id) }) { Text("Mark genuine") }
-                        OutlinedButton(onClick = { vm.dismiss(a.id) }) { Text("Dismiss") }
-                    }
-                }
-                2 -> items(ignored, key = { it.id }) { a ->
-                    AlertRow(a, extra = "Ignored: ${a.dropReason?.lowercase()?.replace('_', ' ')}", reasons = emptyList()) {
-                        OutlinedButton(onClick = { vm.dismiss(a.id) }) { Text("Hide") }
-                    }
-                }
-                else -> items(unreadable, key = { it.id }) { a -> UnreadableRow(a, vm) }
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(top = 12.dp, bottom = bottomSpace()), verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item { Box(edge.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) { Text("Review", style = MaterialTheme.typography.titleSmall) } }
+        item {
+            val n = toCheck?.size
+            when (n) {
+                null -> Headline("Payments", "to check.", edge)
+                0 -> Headline("All clear,", "nothing is waiting.", edge)
+                else -> Headline(if (n == 1) "1 payment" else "$n payments", "waiting for you.", edge)
             }
+        }
+        item { ChipStrip(tabs, tab, { tab = it }, Modifier.padding(vertical = 6.dp), ChipStyle.Dark) }
+        when {
+            current == null -> item { LoadingCards(edge, height = 140.dp) }
+            current.isEmpty() -> item {
+                val (title, body) = emptyTexts[tab]
+                EmptyState(title, body, edge, SwIcons.Shield)
+            }
+        }
+        when (tab) {
+            0 -> items(toCheck.orEmpty(), key = { it.id }) { ToCheckRow(it, vm, open, edge) }
+            1 -> items(suspicious.orEmpty(), key = { it.id }) { a ->
+                AlertRow(a, extra = "Fraud score ${a.fraudScore}", reasons = a.fraudReasons, modifier = edge) {
+                    PrimaryPill("Mark genuine", { vm.genuine(a.id) })
+                    SecondaryPill("Dismiss", { vm.dismiss(a.id) })
+                }
+            }
+            2 -> items(ignored.orEmpty(), key = { it.id }) { a ->
+                AlertRow(a, extra = "Ignored: ${a.dropReason?.lowercase()?.replace('_', ' ')}", reasons = emptyList(), modifier = edge) {
+                    SecondaryPill("Hide", { vm.dismiss(a.id) })
+                }
+            }
+            else -> items(unreadable.orEmpty(), key = { it.id }) { a -> UnreadableRow(a, vm, edge) }
         }
     }
 }
 
+private val emptyTexts = listOf(
+    "Nothing to check." to "Payments SpendWise is unsure about appear here.",
+    "No suspicious messages." to "Alerts with signs of fraud are kept here and never counted.",
+    "Nothing ignored." to "Offers, failed payments and reminders that name an amount appear here.",
+    "Everything could be read." to "Alerts that look like payments but could not be read appear here.",
+)
+
 @Composable
-private fun ToCheckRow(e: ExpenseEntity, vm: ReviewViewModel, open: (Long) -> Unit) {
+private fun Actions(content: @Composable () -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
+
+@Composable
+private fun ToCheckRow(e: ExpenseEntity, vm: ReviewViewModel, open: (Long) -> Unit, modifier: Modifier) {
     val reasons = splitSet(e.reviewReasons).mapNotNull { n -> ReviewReason.entries.firstOrNull { it.name == n } }
     val related = splitSet(e.relatedIds).mapNotNull { it.toLongOrNull() }
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("review-${e.id}")) {
-        Text("${e.shop ?: "Unknown"} · ${rupees(e.amountPaise)} · ${dateTime(e.time, e.hasTime)}", modifier = Modifier.clickable { open(e.id) })
-        reasons.forEach { Text("• ${it.message}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        FlowRow {
-            OutlinedButton(onClick = { vm.confirm(e.id) }) { Text("Confirm") }
-            OutlinedButton(onClick = { vm.reject(e.id) }) { Text("Delete") }
-            if (ReviewReason.POSSIBLE_DUPLICATE in reasons) related.forEach { r -> OutlinedButton(onClick = { vm.sameAs(e.id, r) }) { Text("Same as #$r") } }
-            if (ReviewReason.POSSIBLE_OWN_TRANSFER in reasons) {
-                related.forEach { r -> OutlinedButton(onClick = { vm.ownTransfer(e.id, r) }) { Text("Own transfer with #$r") } }
-                if (related.isEmpty()) OutlinedButton(onClick = { vm.ownTransfer(e.id, null) }) { Text("Own transfer") }
+    SectionCard(modifier = modifier.testTag("review-${e.id}")) {
+        Row(
+            Modifier.fillMaxWidth().clip(SwShapes.Square).clickable(onClickLabel = "Open details") { open(e.id) },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(e.shop ?: "Unknown", style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(dateTime(e.time, e.hasTime), style = MaterialTheme.typography.bodySmall, color = SwColors.Muted)
             }
-            if (ReviewReason.NEW_FORMAT in reasons) OutlinedButton(onClick = { vm.teachFormat(e.id) }) { Text("Read correctly: learn this format") }
+            Text(signedRupees(e), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Box(Modifier.size(40.dp).clip(SwShapes.Pill).background(SwColors.Canvas), contentAlignment = Alignment.Center) { Icon(SwIcons.Open, null, Modifier.size(18.dp)) }
+        }
+        reasons.forEach { WarningLine(it.message) }
+        Actions {
+            PrimaryPill("Confirm", { vm.confirm(e.id) })
+            SecondaryPill("Delete", { vm.reject(e.id) })
+            if (ReviewReason.POSSIBLE_DUPLICATE in reasons) related.forEach { r -> SecondaryPill("Same as #$r", { vm.sameAs(e.id, r) }) }
+            if (ReviewReason.POSSIBLE_OWN_TRANSFER in reasons) {
+                related.forEach { r -> SecondaryPill("Own transfer with #$r", { vm.ownTransfer(e.id, r) }) }
+                if (related.isEmpty()) SecondaryPill("Own transfer", { vm.ownTransfer(e.id, null) })
+            }
+            if (ReviewReason.NEW_FORMAT in reasons) SecondaryPill("Read correctly: learn this format", { vm.teachFormat(e.id) })
         }
     }
-    HorizontalDivider()
 }
 
 @Composable
-private fun AlertRow(a: AlertEntity, extra: String, reasons: List<String>, actions: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("alert-${a.id}")) {
-        Text("${a.senderOrApp} · ${dateTime(a.time)} · $extra", style = MaterialTheme.typography.bodySmall)
+private fun AlertRow(a: AlertEntity, extra: String, reasons: List<String>, modifier: Modifier, actions: @Composable () -> Unit) {
+    SectionCard(modifier = modifier.testTag("alert-${a.id}")) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(a.senderOrApp, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${dateTime(a.time)} · $extra", style = MaterialTheme.typography.bodySmall, color = SwColors.Muted)
+        }
         // Masked text, links reduced to their domain, shown as plain text that cannot be tapped.
-        Text(a.maskedText)
-        reasons.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        FlowRow { actions() }
+        BodyText(a.maskedText, color = SwColors.Ink)
+        reasons.forEach { WarningLine(it) }
+        Actions(actions)
     }
-    HorizontalDivider()
 }
 
 @Composable
-private fun UnreadableRow(a: AlertEntity, vm: ReviewViewModel) {
+private fun UnreadableRow(a: AlertEntity, vm: ReviewViewModel, modifier: Modifier) {
     var creating by remember { mutableStateOf(false) }
-    AlertRow(a, extra = "Could not be read", reasons = emptyList()) {
-        OutlinedButton(onClick = { creating = true }) { Text("Create expense") }
-        OutlinedButton(onClick = { vm.dismiss(a.id) }) { Text("Not a payment") }
+    AlertRow(a, extra = "Could not be read", reasons = emptyList(), modifier = modifier) {
+        PrimaryPill("Create expense", { creating = true })
+        SecondaryPill("Not a payment", { vm.dismiss(a.id) })
     }
-    if (creating) FormDialog("Create expense", listOf("Amount (₹)" to "", "Shop or person" to ""), onDismiss = { creating = false }) { (amount, shop) ->
+    if (creating) FormDialog("Create expense", listOf("Amount (₹)" to "", "Shop or person" to ""), amounts = setOf(0), onDismiss = { creating = false }) { (amount, shop) ->
         parsePaise(amount)?.let { vm.createFrom(a, it, shop) }
         creating = false
     }

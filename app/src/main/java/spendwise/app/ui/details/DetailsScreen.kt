@@ -1,17 +1,16 @@
 package spendwise.app.ui.details
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,8 +18,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -30,18 +32,35 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import spendwise.app.SpendWiseApp
+import spendwise.app.data.EditableField
 import spendwise.app.data.ExpenseEntity
 import spendwise.app.data.ExpenseKind
 import spendwise.app.data.ExpenseStatus
 import spendwise.app.ui.FormDialog
-import spendwise.app.ui.Heading
 import spendwise.app.ui.Picker
 import spendwise.app.ui.Row2
+import spendwise.app.ui.components.BodyText
+import spendwise.app.ui.components.CircleIconButton
+import spendwise.app.ui.components.DangerPill
+import spendwise.app.ui.components.DarkTag
+import spendwise.app.ui.components.LoadingCards
+import spendwise.app.ui.components.PillField
+import spendwise.app.ui.components.PrimaryPill
+import spendwise.app.ui.components.SecondaryPill
+import spendwise.app.ui.components.SectionCard
+import spendwise.app.ui.components.TicketCard
+import spendwise.app.ui.components.WarningLine
 import spendwise.app.ui.dateTime
 import spendwise.app.ui.kindLabel
 import spendwise.app.ui.parsePaise
 import spendwise.app.ui.placeLabel
 import spendwise.app.ui.rupees
+import spendwise.app.ui.statusLabel
+import spendwise.app.ui.theme.SwColors
+import spendwise.app.ui.theme.SwIcons
+import spendwise.app.ui.theme.SwShapes
+import spendwise.app.ui.theme.SwSpace
+import spendwise.app.ui.theme.bottomSpace
 import spendwise.engine.ReviewReason
 
 class DetailsViewModel(app: SpendWiseApp, val id: Long) : ViewModel() {
@@ -65,7 +84,14 @@ class DetailsViewModel(app: SpendWiseApp, val id: Long) : ViewModel() {
 @Composable
 fun DetailsScreen(app: SpendWiseApp, id: Long, open: (Long) -> Unit, close: () -> Unit) {
     val vm: DetailsViewModel = viewModel(key = "details-$id") { DetailsViewModel(app, id) }
-    val e = vm.expense.collectAsStateWithLifecycle().value ?: return
+    val e = vm.expense.collectAsStateWithLifecycle().value
+    if (e == null) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = SwSpace.Edge, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(SwSpace.Section)) {
+            TopRow(close)
+            LoadingCards(height = 196.dp)
+        }
+        return
+    }
     val alerts by vm.alerts.collectAsStateWithLifecycle()
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
@@ -80,48 +106,64 @@ fun DetailsScreen(app: SpendWiseApp, id: Long, open: (Long) -> Unit, close: () -
         shop = e.shop.orEmpty(); amount = e.amountPaise.toBigDecimal().movePointLeft(2).toPlainString(); note = e.note.orEmpty()
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()).testTag("details")) {
-        Text("${rupees(e.amountPaise)} · ${kindLabel(e.kind)}", style = MaterialTheme.typography.headlineSmall)
-        Text("Status: ${e.status.replace('_', ' ')}", modifier = Modifier.testTag("status"))
-        reasonMessages(e.reviewReasons).forEach { Text("• $it", color = MaterialTheme.colorScheme.error) }
-        Row2("When", dateTime(e.time, e.hasTime))
-        Row2("Reference", e.referenceNumber ?: "-")
-        Row2("Account", e.accountLast4?.let { "XX$it" } ?: "-")
-        Row2("Location", placeLabel(e, saved))
-        if (saved != null || e.latitude != null) {
-            OutlinedButton(onClick = { naming = true }, modifier = Modifier.testTag("name-place")) { Text(if (saved != null) "Rename this place" else "Name this place") }
-        }
-        if (e.edited.isNotEmpty()) Row2("Changed by you", e.edited.joinToString())
-
-        Heading("Edit")
-        OutlinedTextField(shop, { shop = it }, label = { Text("Shop or person") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(amount, { amount = it }, label = { Text("Amount (₹)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(note, { note = it }, label = { Text("Note") }, modifier = Modifier.fillMaxWidth())
-        Button(onClick = {
-            vm.edit { it.copy(shop = shop.ifBlank { null }, amountPaise = parsePaise(amount) ?: it.amountPaise, note = note.ifBlank { null }) }
-        }) { Text("Save changes") }
-        Picker("Category", categories, categories.firstOrNull { it.id == e.categoryId }, { it.name }) { c -> vm.edit { it.copy(categoryId = c?.id) } }
-        Picker("Account", accounts, accounts.firstOrNull { it.id == e.accountId }, { it.nickname ?: "${it.bank} ${it.last4}" }) { a -> vm.edit { it.copy(accountId = a?.id) } }
-        Picker("Place", places, saved, { it.name }) { p -> vm.edit { it.copy(placeId = p?.id) } }
-        Picker("Kind", listOf(ExpenseKind.EXPENSE, ExpenseKind.INCOME, ExpenseKind.REFUND, ExpenseKind.OWN_TRANSFER), e.kind, ::kindLabel, none = null) { k -> if (k != null) vm.edit { it.copy(kind = k) } }
-
-        Row(Modifier.padding(vertical = 8.dp)) {
-            if (e.status == ExpenseStatus.NEEDS_REVIEW) Button(onClick = { vm.confirm() }, modifier = Modifier.padding(end = 8.dp)) { Text("Confirm") }
-            if (e.status != ExpenseStatus.REJECTED) OutlinedButton(onClick = { vm.delete(close) }, modifier = Modifier.testTag("delete")) { Text("Delete") }
+    // The scrolling area ends above the floating bar, so focus and scroll-to never leave a control under it.
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().padding(bottom = bottomSpace()).verticalScroll(rememberScrollState())
+            .padding(horizontal = SwSpace.Edge, vertical = 12.dp).testTag("details"),
+        verticalArrangement = Arrangement.spacedBy(SwSpace.Section),
+    ) {
+        TopRow(close)
+        TicketCard(rupees(e.amountPaise), e.shop ?: "Unknown", dateTime(e.time, e.hasTime)) {
+            DarkTag(kindLabel(e.kind))
+            DarkTag(statusLabel(e.status), Modifier.testTag("status"))
         }
 
-        Heading("Alerts for this payment (${alerts.size})")
-        alerts.forEach { a ->
-            Column(Modifier.padding(vertical = 6.dp).testTag("alert-${a.id}")) {
-                Text("${a.source.replace('_', ' ')} · ${a.senderOrApp} · ${dateTime(a.time)}", style = MaterialTheme.typography.bodySmall)
-                // Masked text only, shown as plain text: nothing in it can be tapped.
-                Text(a.maskedText)
-                if (alerts.size > 1 && a.amountPaise != null) {
-                    OutlinedButton(onClick = { vm.split(a.id, open) }, modifier = Modifier.testTag("split-${a.id}")) { Text("Not the same payment: split off") }
+        val reasons = reasonMessages(e.reviewReasons)
+        if (reasons.isNotEmpty() || e.status == ExpenseStatus.NEEDS_REVIEW) SectionCard("Please check") {
+            reasons.forEach { WarningLine(it) }
+            if (e.status == ExpenseStatus.NEEDS_REVIEW) PrimaryPill("Confirm", { vm.confirm() }, Modifier.fillMaxWidth())
+        }
+
+        SectionCard("Payment") {
+            Row2("Reference", e.referenceNumber ?: "-")
+            Row2("Account", e.accountLast4?.let { "XX$it" } ?: "-")
+            Row2("Location", placeLabel(e, saved))
+            if (e.edited.isNotEmpty()) Row2("Changed by you", e.edited.joinToString { fieldNames[it] ?: it })
+            if (saved != null || e.latitude != null) {
+                SecondaryPill(if (saved != null) "Rename this place" else "Name this place", { naming = true }, Modifier.testTag("name-place"))
+            }
+        }
+
+        SectionCard("Edit") {
+            PillField(shop, { shop = it }, "Shop or person")
+            PillField(amount, { amount = it }, "Amount (₹)", keyboard = KeyboardType.Decimal)
+            PillField(note, { note = it }, "Note", singleLine = false)
+            PrimaryPill("Save changes", {
+                vm.edit { it.copy(shop = shop.ifBlank { null }, amountPaise = parsePaise(amount) ?: it.amountPaise, note = note.ifBlank { null }) }
+            }, Modifier.fillMaxWidth())
+            Picker("Category", categories, categories.firstOrNull { it.id == e.categoryId }, { it.name }) { c -> vm.edit { it.copy(categoryId = c?.id) } }
+            Picker("Account", accounts, accounts.firstOrNull { it.id == e.accountId }, { it.nickname ?: "${it.bank} ${it.last4}" }) { a -> vm.edit { it.copy(accountId = a?.id) } }
+            Picker("Place", places, saved, { it.name }) { p -> vm.edit { it.copy(placeId = p?.id) } }
+            Picker("Kind", listOf(ExpenseKind.EXPENSE, ExpenseKind.INCOME, ExpenseKind.REFUND, ExpenseKind.OWN_TRANSFER), e.kind, ::kindLabel, none = null) { k -> if (k != null) vm.edit { it.copy(kind = k) } }
+        }
+
+        SectionCard("Alerts for this payment (${alerts.size})") {
+            alerts.forEach { a ->
+                Column(
+                    Modifier.fillMaxWidth().clip(SwShapes.Square).background(SwColors.Canvas).padding(horizontal = 16.dp, vertical = 14.dp).testTag("alert-${a.id}"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("${a.source.replace('_', ' ')} · ${a.senderOrApp} · ${dateTime(a.time)}", style = MaterialTheme.typography.bodySmall, color = SwColors.Muted)
+                    // Masked text only, shown as plain text: nothing in it can be tapped.
+                    BodyText(a.maskedText, color = SwColors.Ink)
+                    if (alerts.size > 1 && a.amountPaise != null) {
+                        SecondaryPill("Not the same payment: split off", { vm.split(a.id, open) }, Modifier.testTag("split-${a.id}"))
+                    }
                 }
             }
-            HorizontalDivider()
         }
+
+        if (e.status != ExpenseStatus.REJECTED) DangerPill("Delete expense", { vm.delete(close) }, Modifier.fillMaxWidth().testTag("delete"))
     }
 
     if (naming) {
@@ -138,6 +180,18 @@ fun DetailsScreen(app: SpendWiseApp, id: Long, open: (Long) -> Unit, close: () -
         }
     }
 }
+
+@Composable
+private fun TopRow(close: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    CircleIconButton(SwIcons.Back, "Back", close)
+    Text("Expense", style = MaterialTheme.typography.titleSmall)
+}
+
+private val fieldNames = mapOf(
+    EditableField.KIND to "Kind", EditableField.AMOUNT to "Amount", EditableField.TIME to "Time", EditableField.SHOP to "Shop",
+    EditableField.REFERENCE to "Reference", EditableField.ACCOUNT to "Account", EditableField.CATEGORY to "Category",
+    EditableField.PLACE to "Place", EditableField.NOTE to "Note", EditableField.STATUS to "Status",
+)
 
 private fun reasonMessages(reasons: String): List<String> =
     reasons.split(',').filter { it.isNotBlank() }.mapNotNull { n -> ReviewReason.entries.firstOrNull { it.name == n }?.message }
