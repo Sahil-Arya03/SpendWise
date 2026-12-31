@@ -7,6 +7,7 @@ import java.time.YearMonth
 import java.util.UUID
 import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -469,6 +470,12 @@ class ExpenseRepository(private val db: SpendWiseDatabase) {
 
     /** Only confirmed expenses count. Money waiting for review is reported beside the total. */
     fun observeTotals(month: YearMonth): Flow<Totals> = observeMonth(month).map { list -> Totals.of(list.map { it.forTotals() }) }
+
+    /** Money in and out of each account in the month, own transfers included on both sides. */
+    fun observeAccountFlows(month: YearMonth): Flow<List<AccountFlow>> = combine(observeMonth(month), settings.observeAccounts()) { list, accounts ->
+        val transfers = list.filter { it.kind == ExpenseKind.OWN_TRANSFER }.map { it.id }
+        accountFlows(list, if (transfers.isEmpty()) emptyMap() else alerts.linkedTo(transfers).groupBy { it.expenseId!! }, accounts)
+    }
 
     private suspend fun savedNear(at: LocalDateTime, reference: String?): List<Expense> {
         val t = Times.millis(at)
